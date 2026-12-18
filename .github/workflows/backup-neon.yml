@@ -1,0 +1,50 @@
+name: Backup Neon PostgreSQL
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 3 * * *" # Diariamente às 03:00 UTC (00:00 BRT)
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install matching PostgreSQL client (pg_dump)
+        env:
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y curl ca-certificates gnupg postgresql-client-common
+          curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo gpg --dearmor -o /usr/share/keyrings/postgresql-keyring.gpg
+          echo "deb [signed-by=/usr/share/keyrings/postgresql-keyring.gpg] http://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
+          sudo apt-get update
+
+          # Descobre a versão major do servidor Neon via psql (se disponível) ou usa 17 como fallback
+          if command -v psql >/dev/null 2>&1; then
+            SERVER_MAJOR=$(psql "$NEON_DATABASE_URL" -t -A -c "SHOW server_version_num;" 2>/dev/null | awk '{print int($1/10000)}' || true)
+          fi
+          PG_MAJOR="${SERVER_MAJOR:-17}"
+          echo "Instalando postgresql-client-${PG_MAJOR}"
+          sudo apt-get install -y "postgresql-client-${PG_MAJOR}"
+          pg_dump --version
+
+      - name: Run pg_dump
+        env:
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          mkdir -p backups
+          STAMP=$(date -u +"%Y%m%d_%H%M%S")
+          pg_dump "$NEON_DATABASE_URL" --no-owner --no-acl -Fc -f "backups/neon_${STAMP}.dump"
+          ls -lh "backups/neon_${STAMP}.dump"
+
+      - name: Upload backup artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: neon-db-backup
+          path: backups/*.dump
+          retention-days: 14
