@@ -42,6 +42,16 @@ jobs:
           pg_dump "$NEON_DATABASE_URL" --no-owner --no-acl -Fc -f "backups/neon_${STAMP}.dump"
           ls -lh "backups/neon_${STAMP}.dump"
 
+      - name: Upload backup to Google Drive
+        env:
+          RCLONE_CONFIG_DATA: ${{ secrets.RCLONE_CONFIG }}
+        run: |
+          set -euo pipefail
+          curl -s https://rclone.org/install.sh | sudo bash
+          mkdir -p "$HOME/.config/rclone"
+          printf '%s\n' "$RCLONE_CONFIG_DATA" > "$HOME/.config/rclone/rclone.conf"
+          rclone copy backups/ gdrive: --drive-root-folder-id 1dGNh7ExlQ6FCn7rnP2IuHZrQ2HA2HjAz --include "*.dump" -v
+
       - name: Upload backup artifact
         uses: actions/upload-artifact@v4
         with:
